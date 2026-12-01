@@ -11,6 +11,8 @@
   /* Light theme: soft sage tones that match the green-grey of the 3D map. */
   color-scheme: light;
   --brand: #00573f;
+  --route: #1f6feb;     /* "Find your path": the route line on the map and the B pin (ROUTE_COLORS in WalkRoute.jsx) */
+  --route-a: #0f8a5f;   /* ... and the A pin (where you are) */
   --brand-ink: #ffffff;
   --link: #00573f;
   --bg: #e9efeb;        /* sidebar, buttons, panels */
@@ -35,6 +37,8 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   --brand: #2a8a68;
+  --route: #4da3ff;
+  --route-a: #23a876;
   --link: #6fd1a8;
   --bg: #1a2220;
   --card: #232d2a;
@@ -232,11 +236,14 @@ html.theme-fade *::after {
   overscroll-behavior: contain;
   transition: transform var(--t) var(--ease), opacity var(--t) ease, visibility 0s linear var(--t);
 }
-.sb-details { transform: translateX(32px); opacity: 0; visibility: hidden; }
-[dir='rtl'] .sb-details { transform: translateX(-32px); }
-.show-details .sb-details { transform: none; opacity: 1; visibility: visible; transition: transform var(--t) var(--ease), opacity var(--t) ease, visibility 0s; }
-.show-details .sb-list { transform: translateX(-32px); opacity: 0; visibility: hidden; }
-[dir='rtl'] .show-details .sb-list { transform: translateX(32px); }
+.sb-details, .sb-walk { transform: translateX(32px); opacity: 0; visibility: hidden; }
+[dir='rtl'] .sb-details, [dir='rtl'] .sb-walk { transform: translateX(-32px); }
+.show-details .sb-details,
+.show-walk .sb-walk { transform: none; opacity: 1; visibility: visible; transition: transform var(--t) var(--ease), opacity var(--t) ease, visibility 0s; }
+.show-details .sb-list,
+.show-walk .sb-list { transform: translateX(-32px); opacity: 0; visibility: hidden; }
+[dir='rtl'] .show-details .sb-list,
+[dir='rtl'] .show-walk .sb-list { transform: translateX(32px); }
 
 /* ---------- Accordion of categories ---------- */
 
@@ -586,6 +593,104 @@ html.theme-fade *::after {
 [dir='rtl'] .selected-bar.show { transform: translate(50%, 0); }
 .selected-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; text-align: start; }
 .selected-more { flex: none; display: inline-flex; align-items: center; gap: 2px; color: var(--link); font-size: 0.8rem; font-weight: 600; }
+
+/* ---------- Find your path ---------- */
+
+/* The way in, above the categories. */
+.walk-entry {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  text-align: start;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.walk-entry:hover { background: var(--surface); border-color: color-mix(in srgb, var(--route) 45%, var(--border)); }
+.walk-entry .cat-badge { width: 32px; height: 32px; }
+.cat-badge.walk-gate { --cat-color: var(--route); --cat-ink: #fff; }
+
+.walk-head { position: sticky; top: -2px; z-index: 2; margin: -2px -16px 0; padding: 2px 16px 4px; background: var(--bg); }
+.walk-title { margin: 0; font-size: 1.25rem; letter-spacing: -0.01em; }
+
+/* A (From) and B (To): two search boxes; the one being chosen is outlined. The swap button sits on the side. */
+.walk-ends { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; }
+.walk-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.walk-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.walk-field-label { padding-inline-start: 4px; color: var(--muted); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.walk-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 0 8px;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.walk-field.active .walk-input { border-color: var(--route); box-shadow: 0 0 0 3px color-mix(in srgb, var(--route) 18%, transparent); }
+.walk-input input { flex: 1; min-width: 0; padding: 10px 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 0.93rem; font-weight: 600; outline: none; }
+.walk-input input::placeholder { color: var(--muted); font-weight: 500; }
+.walk-clear { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 50%; background: none; color: var(--muted); }
+.walk-clear:hover { background: var(--surface); color: var(--text); }
+/* The A / B letter, as on the map pins. */
+.walk-letter {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--route-a);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+.walk-letter.to { background: var(--route); }
+.walk-swap:disabled { opacity: 0.4; cursor: default; }
+.walk-list-title { display: flex; align-items: center; gap: 8px; margin: 6px 8px 0; font-size: 0.86rem; font-weight: 700; }
+
+/* The A and B pins over the map. */
+.walk-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 3px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: var(--route);
+  color: #fff;
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 0 0 1.5px rgb(0 0 0 / 0.5), var(--shadow);
+}
+.walk-pin.a { background: var(--route-a); }
+.walk-pin-letter { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #fff; color: var(--route); font-weight: 800; }
+.walk-pin.a .walk-pin-letter { color: var(--route-a); }
+
+.walk-status { min-height: 44px; margin: 0 2px 10px; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+.walk-status small { font-size: 0.8rem; line-height: 1.4; }
+.walk-previewing { color: var(--route); font-weight: 600; }
+.walk-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0; color: var(--muted); font-size: 0.86rem; }
+.walk-summary strong { color: var(--route); font-size: 1.15rem; }
+.walk-summary.small { gap: 0 8px; font-size: 0.76rem; }
+.walk-summary.small strong { font-size: 0.8rem; }
+
+
+.walk-list .level-group { padding-inline-start: 0; }
+.walk-list .place-row .cat-badge { width: 26px; height: 26px; }
+.walk-list .place-row.previewed { background: color-mix(in srgb, var(--route) 14%, transparent); }
+.walk-list .place-row.selected { background: color-mix(in srgb, var(--route) 22%, transparent); box-shadow: inset 3px 0 0 var(--route); }
+.walk-time { flex: none; color: var(--muted); font-size: 0.8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.place-row.previewed .walk-time,
+.place-row.selected .walk-time { color: var(--route); }
+.walk-empty { padding: 14px; color: var(--muted); text-align: center; }
+.walk-bar .place-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Parking pins show the lot letter instead of an icon. */
 .pin-code { font-size: 0.82rem; font-weight: 800; line-height: 1; }

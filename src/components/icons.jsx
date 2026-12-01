@@ -52,3 +52,13 @@ export const InfoIcon = make(
     <path d="M12 11v5.5M12 7.8v.1" />
   </>
 );
+// A winding route from a start dot to an end dot ("Find your path").
+export const RouteIcon = make(
+  <>
+    <circle cx="6" cy="19" r="2" />
+    <circle cx="18" cy="5" r="2" />
+    <path d="M8 19h8.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H16" />
+  </>
+);
+export const SwapIcon = make(<path d="M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4" />);
+export const GateIcon = make(<path d="M4 21V8l8-4 8 4v13M8 21v-8h8v8M12 13v8" />);

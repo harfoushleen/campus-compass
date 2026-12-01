@@ -23,9 +23,11 @@ import ParkingLayer from './ParkingLayer.jsx';
 import OffscreenMarker from './OffscreenMarker.jsx';
 import Hangouts from './Hangouts.jsx';
 import FacilityPins from './FacilityPins.jsx';
+import WalkRoute, { WalkPins } from './WalkRoute.jsx';
 import SceneTheme from './SceneTheme.jsx';
 import { ModelContext } from './model.js';
 import { groupPins, placeFocus } from '../../campus/pins.js';
+import { router, targetCentre, walkTargets } from '../../campus/walk.js';
 import { LabelContext, LabelLayout, createLabelRegistry } from './labels.jsx';
 import { visibleRange } from './viewport.js';
 
@@ -55,6 +57,23 @@ function viewOf(m, [x, z], distance) {
 function buildingView(m, id, distance) {
   const b = m.BUILDINGS.find((x) => x.id === id);
   return viewOf(m, centroid(b.parts.flatMap((p) => p.footprint)), distance);
+}
+
+/** A view from above (`tilt` radians from straight down), facing the same way as the default view. */
+function aerialOf(m, [x, z], distance, tilt = 0.4) {
+  const { CAMERA } = m;
+  const hx = CAMERA.position[0] - CAMERA.target[0], hz = CAMERA.position[2] - CAMERA.target[2], h = Math.hypot(hx, hz) || 1;
+  const target = [x, m.heightAt(x, z), z];
+  const side = Math.sin(tilt) * distance;
+  return { target, position: [x + (hx / h) * side, target[1] + Math.cos(tilt) * distance, z + (hz / h) * side] };
+}
+
+/** A view from above that fits all these [x, z] points on a view `aspect` wide (narrow phone screens need more distance). */
+function framedAerial(m, points, aspect = 1.5) {
+  const xs = points.map((p) => p[0]), zs = points.map((p) => p[1]);
+  const centre = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2];
+  const spread = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+  return aerialOf(m, centre, Math.min(m.CAMERA.maxDistance ?? 1000, Math.max(170, 60 + (spread * 2.3) / Math.min(1, aspect * 1.1))));
 }
 
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2); // ease in-out
@@ -167,8 +186,13 @@ function Refresh({ active }) {
  * category       the open sidebar category, or null
  * selectedPlace  the picked place: only its pin shows
  * focus          { id, n }: when `n` changes, fly the camera to place `id`
+ * walk           "Find your path", or null when it is closed: { from, to, previewFrom, previewTo, active }. from/to are the
+ *                picked A and B (target ids, see src/campus/walk.js); a preview (hovered in the list) stands in for its end;
+ *                active ('from' or 'to') is the end being chosen.
+ * onWalk         told { campus, targets, times, route } while this campus is on screen: the spots a walk can start or end at,
+ *                the walking times (s) shown in the list, and the length, time and climb of the route drawn
  */
-export default function CampusView({ campus, active = true, places, allPlaces, category, selectedPlace, focus, theme, onSelect, onBackgroundClick, onReady }) {
+export default function CampusView({ campus, active = true, places, allPlaces, category, selectedPlace, focus, walk, theme, onSelect, onBackgroundClick, onReady, onWalk }) {
   const { t, localize } = useI18n();
   const m = useMemo(() => getModel(campus), [campus]);
   const [labelRegistry] = useState(createLabelRegistry);
@@ -215,8 +239,79 @@ export default function CampusView({ campus, active = true, places, allPlaces, c
     return new Set(places.flatMap((p) => [p.id, p.building].filter(Boolean)));
   }, [m, places, category]);
 
-  // The building to highlight: the selected place itself, or the building it's in.
-  const selectedId = selectedPlace ? selectedPlace.building || selectedPlace.id : null;
+  // ── Find your path ──
+  const targets = useMemo(() => walkTargets(m, allPlaces), [m, allPlaces]);
+  const targetById = (id) => (id ? targets.find((x) => x.id === id) ?? null : null);
+  // A and B as shown: a start or destination being pointed at in the list stands in for the one picked.
+  const fromT = walk ? targetById(walk.previewFrom ?? walk.from) : null;
+  const toT = walk ? targetById(walk.previewTo ?? walk.to) : null;
+  const route = useMemo(() => (fromT && toT ? router(m, fromT)(toT) : null), [m, fromT, toT]);
+  // Times in the list: from A to each spot while B is being chosen; while A is being chosen, from B to each spot (the walk the
+  // other way, near enough).
+  const fixed = walk ? targetById(walk.active === 'from' ? walk.to : walk.from) : null;
+  const times = useMemo(() => {
+    if (!fixed) return null;
+    const walkTo = router(m, fixed);
+    return Object.fromEntries(targets.map((x) => [x.id, walkTo(x)?.seconds ?? null]));
+  }, [m, fixed, targets]);
+  useEffect(() => {
+    if (!active) return;
+    onWalk?.({ campus, targets, times, route: route && { length: route.length, seconds: route.seconds, climb: route.climb, stairs: route.stairs } });
+  }, [active, campus, targets, times, route, onWalk]);
+
+  // The camera looks down from above while "Find your path" is open: the whole campus when it opens, A once it is picked,
+  // then the whole route once B is. Closing it flies back to the default view.
+  const wasWalking = useRef(false);
+  /** Width over height of the part of the map on screen. */
+  const viewAspect = () => {
+    const el = wrapperRef.current, canvas = el?.querySelector('canvas');
+    if (!el || !canvas) return 1.5;
+    const [from, to] = visibleRange(canvas, el.clientWidth);
+    return (to - from) / el.clientHeight;
+  };
+  useEffect(() => {
+    if (!active) return;
+    const from = walk && targetById(walk.from), to = walk && targetById(walk.to);
+    let view = null;
+    if (walk && from && to) {
+      const r = router(m, from)(to);
+      if (r) view = framedAerial(m, r.points, viewAspect());
+    } else if (walk && (from || to)) {
+      view = aerialOf(m, targetCentre(m, from ?? to), 300);
+    } else if (walk && !wasWalking.current) {
+      view = framedAerial(m, m.CAMPUS_CORE ?? (m.CAMPUS_OUTLINE?.length ? m.CAMPUS_OUTLINE : m.BUILDINGS.flatMap((b) => b.parts[0].footprint)), viewAspect());
+    } else if (!walk && wasWalking.current) {
+      defaultView();
+    }
+    wasWalking.current = Boolean(walk);
+    if (view) flyRef.current(view.position, view.target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, Boolean(walk), walk?.from, walk?.to]);
+
+  // A route previewed from the list that runs off the screen: once the pointer rests on it, the camera pulls back to show it.
+  useEffect(() => {
+    if (!active || !route || !(walk?.previewFrom || walk?.previewTo)) return undefined;
+    const timer = setTimeout(() => {
+      const camera = controlsRef.current?.object, canvas = wrapperRef.current?.querySelector('canvas');
+      if (!camera || !canvas) return;
+      const [left, right] = visibleRange(canvas, wrapperRef.current.clientWidth);
+      const width = canvas.clientWidth, height = canvas.clientHeight, v = new THREE.Vector3();
+      const offScreen = route.points.some(([x, z]) => {
+        v.set(x, m.heightAt(x, z), z).project(camera);
+        const px = ((v.x + 1) / 2) * width, py = ((1 - v.y) / 2) * height;
+        return v.z > 1 || px < left + 30 || px > right - 30 || py < 70 || py > height - 90; // clear of the buttons
+      });
+      if (!offScreen) return;
+      const view = framedAerial(m, route.points, viewAspect());
+      flyRef.current(view.position, view.target, 0.8);
+    }, 450);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route]);
+
+  // The building to highlight: the destination (or the start) of the route shown, else the selected place itself, or the
+  // building it's in.
+  const selectedId = walk ? (toT ?? fromT)?.building ?? null : selectedPlace ? selectedPlace.building || selectedPlace.id : null;
 
   const selectById = (id) => {
     const place = allPlaces.find((p) => p.id === id);
@@ -298,6 +393,8 @@ export default function CampusView({ campus, active = true, places, allPlaces, c
             />
             <ParkingLayer showUnderground={category === 'parking'} />
             <Hangouts />
+            <WalkRoute route={route} theme={theme} />
+            {walk && <WalkPins from={fromT} to={toT} name={(x) => localize(x.name)} />}
             <FacilityPins groups={pinGroups} selectedId={selectedPlace?.id} onSelect={selectById} name={(p) => localize(p.name)} />
             {markers.map((marker, i) => (
               <OffscreenMarker

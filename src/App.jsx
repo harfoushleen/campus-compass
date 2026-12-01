@@ -13,6 +13,7 @@ import { useTheme } from './theme.js';
 import Sidebar from './components/Sidebar.jsx';
 import TopControls from './components/TopControls.jsx';
 import SelectedBar from './components/SelectedBar.jsx';
+import WalkBar from './components/WalkBar.jsx';
 
 // The 3D view (and the Three.js library) is loaded separately, so the sidebar
 // shows up right away while it downloads.
@@ -38,6 +39,13 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(() => !isNarrow());
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
+  // "Find your path": the walking-route panel. `walkInfo` comes from the 3D view on screen: { campus, targets, times, route }.
+  const [walkOpen, setWalkOpen] = useState(false);
+  const [walkFrom, setWalkFrom] = useState(null);
+  const [walkTo, setWalkTo] = useState(null);
+  const [walkPreview, setWalkPreview] = useState(null); // a start or destination being pointed at in the list
+  const [walkActive, setWalkActive] = useState('from'); // the end being chosen: 'from' (A) or 'to' (B)
+  const [walkInfo, setWalkInfo] = useState(null);
 
   const campusPlaces = useMemo(() => PLACES.filter((p) => p.campus === campus), [campus]);
   const placesByCampus = useMemo(() => Object.fromEntries(CAMPUSES.map((c) => [c.id, PLACES.filter((p) => p.campus === c.id)])), []);
@@ -54,6 +62,9 @@ export default function App() {
   // Picking a place (from the sidebar, the search, or the map): show its details in the sidebar.
   // `fly` moves the camera to it; tapping a building on the map doesn't need that.
   const select = useCallback((place, { fly = true } = {}) => {
+    setWalkOpen(false); // (a place picked from the search closes "Find your path")
+    setWalkTo(null);
+    setWalkPreview(null);
     setSelectedId(place.id);
     setSidebarOpen(true);
     if (fly) setFocus((f) => ({ id: place.id, n: (f?.n ?? 0) + 1 }));
@@ -74,6 +85,10 @@ export default function App() {
     setCampus(id);
     setSelectedId(null);
     setOpenCategory(null);
+    setWalkFrom(null);
+    setWalkTo(null);
+    setWalkPreview(null);
+    setWalkActive('from');
     setMounted((list) => (list.includes(id) ? list : [...list, id])); // (normally built already, see below)
   };
   const readyHandlers = useMemo(() => Object.fromEntries(CAMPUSES.map((c) => [c.id, () => setReady((list) => (list.includes(c.id) ? list : [...list, c.id]))])), []);
@@ -100,9 +115,71 @@ export default function App() {
     return () => clearTimeout(id);
   }, [sidebarOpen]);
 
+  // ── Find your path ──
+  // First A is picked (the camera flies to it and pins it), then B (the route is drawn). Either end can be changed later.
+  const walkTargets = walkInfo?.campus === campus ? walkInfo.targets : null;
+  const known = (id) => (walkTargets?.some((x) => x.id === id) ? id : null);
+  const fromId = known(walkFrom), toId = known(walkTo);
+  const walk = useMemo(
+    () =>
+      walkOpen
+        ? { from: fromId, to: toId, active: walkActive, previewFrom: walkActive === 'from' ? walkPreview : null, previewTo: walkActive === 'to' ? walkPreview : null }
+        : null,
+    [walkOpen, fromId, toId, walkActive, walkPreview]
+  );
+  const openWalk = useCallback((toPlace) => {
+    setWalkOpen(true);
+    setSelectedId(null);
+    setOpenCategory(null);
+    setWalkPreview(null);
+    setWalkFrom(null);
+    setWalkTo(toPlace?.id ?? null); // "Walk here" on a place: that place is B, and A is chosen next
+    setWalkActive('from');
+    setSidebarOpen(true);
+  }, []);
+  const closeWalk = useCallback(() => {
+    setWalkOpen(false);
+    setWalkFrom(null);
+    setWalkTo(null);
+    setWalkPreview(null);
+    setWalkActive('from');
+  }, []);
+  /** A spot picked in the list (or tapped on the map) for the end being chosen. */
+  const pickWalk = (id) => {
+    setWalkPreview(null);
+    if (walkActive === 'from') {
+      setWalkFrom(id);
+      if (toId === id) setWalkTo(null);
+      setWalkActive('to');
+    } else {
+      setWalkTo(id);
+      if (fromId === id) setWalkFrom(null);
+      if (!fromId || fromId === id) setWalkActive('from');
+    }
+    if (isNarrow()) setSidebarOpen(false); // on a phone, show the map: the camera has flown to the pin or the route
+  };
+  const pickWalkRef = useRef(pickWalk);
+  pickWalkRef.current = pickWalk;
+  const chooseWalkEnd = (end) => {
+    setWalkActive(end);
+    setWalkPreview(null);
+  };
+  const clearWalkEnd = (end) => {
+    (end === 'from' ? setWalkFrom : setWalkTo)(null);
+    chooseWalkEnd(end);
+  };
+  const swapWalk = () => {
+    setWalkFrom(toId);
+    setWalkTo(fromId);
+    setWalkActive(walkActive === 'from' ? 'to' : 'from');
+  };
+
   const sidebarOpenRef = useRef(sidebarOpen);
   sidebarOpenRef.current = sidebarOpen;
-  const onMapSelect = useCallback((place) => select(place, { fly: false }), [select]);
+  const walkOpenRef = useRef(walkOpen);
+  walkOpenRef.current = walkOpen;
+  // Tapping a building while "Find your path" is open makes it the destination.
+  const onMapSelect = useCallback((place) => (walkOpenRef.current ? pickWalkRef.current(place.id) : select(place, { fly: false })), [select]);
   const onMapBackground = useCallback(() => { if (!sidebarOpenRef.current) setSelectedId(null); }, []);
 
   // Escape: close the search first, then the details, then (on phones) the drawer.
@@ -111,11 +188,12 @@ export default function App() {
       if (e.key !== 'Escape') return;
       if (searchOpen) closeSearch();
       else if (selectedId && sidebarOpen) setSelectedId(null);
+      else if (walkOpen) closeWalk();
       else if (sidebarOpen && isNarrow()) setSidebarOpen(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [searchOpen, selectedId, sidebarOpen, closeSearch]);
+  }, [searchOpen, selectedId, sidebarOpen, closeSearch, walkOpen, closeWalk]);
 
   return (
     <div className={`app ${sidebarOpen ? 'sidebar-open' : ''} ${mapShift ? `map-${mapShift}` : ''}`}>
@@ -130,6 +208,23 @@ export default function App() {
         selectedPlace={selectedPlace}
         onSelect={select}
         onBack={() => setSelectedId(null)}
+        walk={{
+          open: walkOpen,
+          targets: walkTargets,
+          times: walkInfo?.campus === campus ? walkInfo.times : null,
+          route: walkInfo?.campus === campus ? walkInfo.route : null,
+          from: fromId,
+          to: toId,
+          preview: walkPreview,
+          active: walkActive,
+          onOpen: openWalk,
+          onClose: closeWalk,
+          onPick: pickWalk,
+          onChoose: chooseWalkEnd,
+          onClear: clearWalkEnd,
+          onPreview: setWalkPreview,
+          onSwap: swapWalk,
+        }}
       />
 
       {/* On phones the sidebar is a drawer: tapping the dimmed map closes it. */}
@@ -157,10 +252,12 @@ export default function App() {
                   category={active ? openCategory : null}
                   selectedPlace={active ? selectedPlace : null}
                   focus={focus}
+                  walk={active ? walk : null}
                   theme={theme}
                   onSelect={onMapSelect}
                   onBackgroundClick={onMapBackground}
                   onReady={readyHandlers[id]}
+                  onWalk={setWalkInfo}
                 />
               </div>
             );
@@ -179,6 +276,14 @@ export default function App() {
           search={{ open: searchOpen, onOpen: () => setSearchOpen(true), onClose: closeSearch, query, onQuery: setQuery, results, onPick: pickFromSearch }}
         />
 
+        <WalkBar
+          visible={walkOpen && Boolean(fromId || toId) && !sidebarOpen}
+          from={walkTargets?.find((x) => x.id === fromId)}
+          to={walkTargets?.find((x) => x.id === toId)}
+          route={walkInfo?.campus === campus ? walkInfo.route : null}
+          onOpen={() => setSidebarOpen(true)}
+          onClose={closeWalk}
+        />
         <SelectedBar place={selectedPlace} visible={Boolean(selectedPlace) && !sidebarOpen} onOpen={() => setSidebarOpen(true)} onClear={() => setSelectedId(null)} />
       </main>
     </div>

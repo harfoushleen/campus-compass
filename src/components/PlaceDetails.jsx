@@ -56,7 +56,7 @@ export function placesByLevel(buildingId) {
     .map(([level, places]) => ({ level, places: places.sort((a, b) => a.name.localeCompare(b.name)) }));
 }
 
-export default function PlaceDetails({ place, onBack, onSelect }) {
+export default function PlaceDetails({ place, onBack, onSelect, onWalk }) {
   const { t, localize } = useI18n();
   const building = place.building ? getPlace(place.building) : null;
   const near = place.near ? getPlace(place.near) : null; // hangout spots: the closest building
@@ -166,9 +166,15 @@ export default function PlaceDetails({ place, onBack, onSelect }) {
       )}
 
       <div className="sheet-actions">
+        {/* "Find your path" to this place, on the campus map. */}
+        {onWalk && (
+          <button type="button" className="button primary" onClick={() => onWalk(place)}>
+            {t('walk.here')}
+          </button>
+        )}
         {/* Opens the phone's maps app for walking directions. It's just a link, no API key. */}
         {directionsUrl && (
-          <a className="button primary" href={directionsUrl} target="_blank" rel="noreferrer">
+          <a className={`button ${onWalk ? '' : 'primary'}`} href={directionsUrl} target="_blank" rel="noreferrer">
             {t('directions')}
           </a>
         )}
