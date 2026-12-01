@@ -39,7 +39,20 @@ $mime = @{
 $rootFull = [System.IO.Path]::GetFullPath($Root).TrimEnd('\')
 if (-not (Test-Path -LiteralPath (Join-Path $rootFull 'index.html'))) {
     Write-Host "Could not find the app in: $rootFull" -ForegroundColor Red
-    Write-Host 'Make sure you unzipped the whole campus-app folder before starting.'
+    $parent = Split-Path -Parent $rootFull
+    if (Test-Path -LiteralPath (Join-Path $parent '..\..\package.json')) {
+        # Started from scripts\package in the source code: that folder is only the template.
+        Write-Host 'This is the template copy of start.bat inside the source code. It has no app next to it.'
+        Write-Host 'Run "npm run package" in the project folder, then copy release\campus-app.zip'
+        Write-Host 'to the other computer, unzip it, and double-click campus-app\start.bat.'
+    } elseif ($parent -match '\\Temp\d*\\|\.zip\\') {
+        # Opened straight from inside the zip: Windows only extracted start.bat, not the app.
+        Write-Host 'It looks like start.bat was opened from inside the zip file.'
+        Write-Host 'Right-click campus-app.zip, choose "Extract All...", then start it from the extracted folder.'
+    } else {
+        Write-Host 'Make sure you unzipped the whole campus-app folder before starting,'
+        Write-Host 'and that the "app" folder is next to start.bat.'
+    }
     exit 1
 }
 
