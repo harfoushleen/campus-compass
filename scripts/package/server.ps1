@@ -80,6 +80,9 @@ $Host.UI.RawUI.WindowTitle = 'Campus Compass'
 Write-Host ''
 Write-Host '  Campus Compass is running.' -ForegroundColor Green
 Write-Host "  Address: $url"
+$versionFile = Join-Path $rootFull 'version.txt'
+if (Test-Path -LiteralPath $versionFile) { Write-Host ("  Version: " + (Get-Content -Raw -LiteralPath $versionFile).Trim()) }
+Write-Host "  Folder:  $(Split-Path -Parent $rootFull)"
 Write-Host ''
 Write-Host '  Keep this window open while you use the app.'
 Write-Host '  Close this window to stop it.'

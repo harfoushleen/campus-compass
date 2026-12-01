@@ -12,7 +12,7 @@
 //
 // This does not touch the normal website build (npm run build -> dist/), so deploying to Vercel works as before.
 import { execFileSync } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, cpSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, cpSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yazl from 'yazl';
@@ -29,6 +29,32 @@ const fail = (text) => {
   console.error(`\n✖ ${text}`);
   process.exit(1);
 };
+
+// ── 0. Remove the last package first ──
+// If anything below fails, there must be no old start.bat left in release/ that looks like the new one.
+step('Removing the previous package (release/campus-app and the zip)');
+// Renaming the app folder first fails, without deleting anything, when Windows has it in use (start.bat still running from it).
+const previous = join(releaseDir, 'campus-app-old');
+try {
+  rmSync(previous, { recursive: true, force: true });
+  if (existsSync(folder)) renameSync(folder, previous);
+  rmSync(previous, { recursive: true, force: true });
+  rmSync(zipPath, { force: true });
+} catch (e) {
+  fail(`Could not delete the old release folder (${e.code ?? e.message}).\n  Close any Campus Compass window (the black start.bat window) and any File Explorer window\n  open inside release\\, then run "npm run package" again.`);
+}
+
+// What this package was built from: shown in the start.bat / start.command window, so an old copy is easy to spot.
+const git = (...args) => {
+  try {
+    return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return '';
+  }
+};
+const commit = git('log', '-1', '--format=%h (%s)');
+const changed = git('status', '--porcelain', '--', 'src', 'public', 'index.html', 'package.json') ? ' + changes not yet committed' : '';
+const version = `built ${new Date().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}${commit ? ` from ${commit}${changed}` : ''}`;
 
 // ── 1. Build ──
 step('Building the app (offline mode, no service worker)');
@@ -62,9 +88,10 @@ console.log(`  OK: ${files.length} files, no service worker, nothing loaded from
 
 // ── 3. Assemble the folder ──
 step('Assembling release/campus-app');
-rmSync(releaseDir, { recursive: true, force: true });
 mkdirSync(folder, { recursive: true });
 cpSync(dist, join(folder, 'app'), { recursive: true });
+writeFileSync(join(folder, 'app', 'version.txt'), version + '\n');
+console.log(`  Version: ${version}`);
 
 // Windows scripts need CRLF line endings, Mac scripts need LF (git may have changed them on checkout).
 const copyScript = (name, eol, mode = 0o644) => {
@@ -92,5 +119,5 @@ await new Promise((resolve, reject) => {
 });
 
 const mb = (bytes) => (bytes / 1024 / 1024).toFixed(2) + ' MB';
-console.log(`\n✔ Done.\n  Folder: ${folder}\n  Zip:    ${zipPath}  (${mb(statSync(zipPath).size)})`);
+console.log(`\n✔ Done.\n  Folder:  ${folder}\n  Zip:     ${zipPath}  (${mb(statSync(zipPath).size)})\n  Version: ${version}\n  (start.bat shows this version line when it starts: if it shows an older one, you started an old copy.)`);
 if (!existsSync(zipPath)) fail('The zip was not created.');

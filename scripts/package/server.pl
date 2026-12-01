@@ -37,7 +37,9 @@ die "Could not start the local server: $!\n" unless $server;
 my $port = $server->sockport;
 my $url  = "http://127.0.0.1:$port/";
 
-print "\n  Campus Compass is running.\n  Address: $url\n\n";
+print "\n  Campus Compass is running.\n  Address: $url\n";
+if (open(my $vf, '<', "$root/version.txt")) { my $v = <$vf>; close $vf; $v =~ s/\s+$//; print "  Version: $v\n"; }
+print "  Folder:  $root\n\n";
 print "  Keep this window open while you use the app.\n  Close this window to stop it.\n\n";
 system('open', $url) unless $ENV{CAMPUS_NO_BROWSER};
 
